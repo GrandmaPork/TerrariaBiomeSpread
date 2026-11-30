@@ -56,29 +56,36 @@ namespace TerrariaCorruption
                 .EndSubCommand()
                 ;
         }
+        /// <summary>
+        /// probably would just be best to call SpawnMeteors atp
+        /// </summary>
+        /// <param name="args"></param>
+        /// <returns></returns>
         private TextCommandResult CmdSpawnMeteor(TextCommandCallingArgs args)
         {
-            EntityProperties entityType = sapi.World.GetEntityType(new AssetLocation("terrariacorruption", "shadowmeteor"));
-            Entity entity = (EntityFallingMeteor)sapi.World.ClassRegistry.CreateEntity(entityType);
-            var player = args.Caller.Player as IServerPlayer;
+            var dt = 0;
+            //EntityProperties entityType = sapi.World.GetEntityType(new AssetLocation("terrariacorruption", "shadowmeteor"));
+            //Entity entity = (EntityFallingMeteor)sapi.World.ClassRegistry.CreateEntity(entityType);
+            //var player = args.Caller.Player as IServerPlayer;
 
-            if (player == null) return TextCommandResult.Error("This command can only be used by a player.");
+            //if (player == null) return TextCommandResult.Error("This command can only be used by a player.");
 
-            var entityPos = new EntityPos(player.Entity.Pos.X, sapi.WorldManager.MapSizeY - 10, player.Entity.Pos.Z);
+            //EntityPos playerPos = player.Entity.Pos;
 
-            entity.Pos.SetPos(entityPos);
-            entity.Pos.SetFrom(entity.Pos);
+            //var entityPos = new EntityPos(player.Entity.Pos.X, sapi.WorldManager.MapSizeY - 10, player.Entity.Pos.Z);
 
-            sapi.World.SpawnEntity(entity);
+            //entity.Pos.SetPos(entityPos);
+            //entity.Pos.SetFrom(entity.Pos);
 
-            if (entity == null)
-            {
-                return TextCommandResult.Error("Failed to spawn meteor.");
-            }
+            //sapi.World.SpawnEntity(entity);
+
+            //if (entity == null) return TextCommandResult.Error("Failed to spawn meteor.");
+
+            (sapi as ICoreServerAPI).ModLoader.GetModSystem<MeteorsModSystem>()?.SpawnMeteors((float)dt);
 
             //System.Diagnostics.Debug.WriteLine("Spawned at: " + entity.Pos);
             //System.Diagnostics.Debug.WriteLine("Player at: " + player.Entity.Pos);
-            return TextCommandResult.Success("Meteor spawned at: " + entity.Pos);
+            return TextCommandResult.Success("Success");
         }
         /// <summary>Initializes server commands; test commands are currently disabled.</summary>
         /*public override void StartServerSide(ICoreServerAPI api)

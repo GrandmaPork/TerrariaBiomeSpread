@@ -234,6 +234,7 @@ namespace TerrariaCorruption
             {
                 sapi.World.BlockAccessor.SetBlock(shadowOrb.BlockId, centerPos.AsBlockPos.AddCopy(0, 0, 0));
                 positionsChanged.Add(centerPos.AsBlockPos.Copy());
+                (sapi as ICoreServerAPI).ModLoader.GetModSystem<MeteorsModSystem>()?.NotifyCrash(centerPos.AsBlockPos);
             }
 
             blockAccessor.Commit();

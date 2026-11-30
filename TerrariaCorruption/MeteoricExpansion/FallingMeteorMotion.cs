@@ -16,6 +16,9 @@ namespace TerrariaCorruption.Entities.Behaviors
     /// </summary>
     class EntityBehaviorFallingMeteorMotion : EntityBehaviorMeteorMotionBase
     {
+        private ICoreServerAPI sapi;
+        private ICoreAPI api;
+        private float distance;
         private AssetLocation[] MeteorSounds { get; } = {
             new AssetLocation("terrariacorruption", "sounds/effect/meteor_rumble_fade1_double"),
             new AssetLocation("terrariacorruption", "sounds/effect/meteor_rumble_fade2_double"),
@@ -37,7 +40,7 @@ namespace TerrariaCorruption.Entities.Behaviors
         /// <summary>
         /// Creates the falling meteor motion behavior (empty).
         /// </summary>
-        public EntityBehaviorFallingMeteorMotion(Entity entity) : base(entity){}
+        public EntityBehaviorFallingMeteorMotion(Entity entity) : base(entity) { }
 
         /// <summary>
         /// Initializes translation, rotation, particles, and direction metadata.
@@ -46,15 +49,29 @@ namespace TerrariaCorruption.Entities.Behaviors
         {
             base.Initialize(properties, attributes);
 
+            api = this.entity.Api;
+
             RotationAxisToIgnore = Rand.Next(0, 3);
 
-            DetermineMeteorTranslation(HorizontalSpeed, VerticalSpeed);
             DetermineMeteorRotation(200, 1600);
 
             InitializeMeteorParticles();
 
             //-- The meteor direction is stored as an attribute and used to calculate meteorite placement and shrapnel, since entity.PreviousServerPos is never assigned --//
-            entity.Attributes.SetVec3i("direction", new Vec3i((int)(RandomTranslation.X + .5f), (int)(RandomTranslation.Y + .5f), (int)(RandomTranslation.Z + .5f)));
+
+            if (api.Side == EnumAppSide.Server)
+            {
+                sapi = (ICoreServerAPI)api;
+                //if (MeteorsModSystem.regionalDestination == null) return;
+                if (sapi.World.AllOnlinePlayers.Length > 0 && MeteorsModSystem.regionalDestination != null)
+                {
+                    Vec3d direction = PointToDestination();
+                    entity.Attributes.SetVec3i("direction", direction.AsVec3i);
+
+                    sapi.Logger.Notification("destinationVector: " + direction);
+                    DetermineMeteorTranslation(direction);
+                }
+            }
         }
         /// <summary>
         /// Updates motion, particles, and periodic rumble sounds.
@@ -79,25 +96,27 @@ namespace TerrariaCorruption.Entities.Behaviors
             }
         }
         /// <summary>
-        /// Calculates a randomized falling direction and speed.
+        /// Calculates the falling direction with the given speed
         /// </summary>
-        public void DetermineMeteorTranslation(MinMaxTuple horizontalSpeed, MinMaxTuple verticalSpeed)
+        public void DetermineMeteorTranslation(Vec3d direction)
         {
-            int randomHorizontalSpeed = Rand.Next(horizontalSpeed.Min, horizontalSpeed.Max);
-            int randomVerticalSpeed = Rand.Next(verticalSpeed.Min, verticalSpeed.Max);
+            //float newHorizontalSpeed = (sapi.WorldManager.MapSizeY - 120) / 10; // v = d/t 
+            //int randomHorizontalSpeed = Rand.Next((int)newHorizontalSpeed - 1, (int)newHorizontalSpeed + 1);
+            ////int randomVerticalSpeed = Rand.Next(verticalSpeed.Min, verticalSpeed.Max);
+            //int newVerticalSpeed = 10;
 
-            RandomTranslation.X = Rand.Next(0, randomHorizontalSpeed);
-            RandomTranslation.Y = -randomVerticalSpeed;
-            RandomTranslation.Z = randomHorizontalSpeed - RandomTranslation.X;
+            float meteorSpeed = 50; // vector is already normalized so it only needs one value for both speeds
 
-            IsMovingSouth = Convert.ToBoolean(Rand.Next(0, 2));
-            IsMovingEast = Convert.ToBoolean(Rand.Next(0, 2));
+            RandomTranslation.X = (float)direction.X * meteorSpeed;
+            //sapi.Logger.Notification("RandomTranslation.X: " + RandomTranslation.X);
+            RandomTranslation.Y = (float)direction.Y * meteorSpeed; // randomVerticalSpeed is left positive since the direction vector is already normalized and points downward
+            //sapi.Logger.Notification("RandomTranslation.Y: " + RandomTranslation.Y);
+            RandomTranslation.Z = (float)direction.Z * meteorSpeed;
+            //sapi.Logger.Notification("RandomTranslation.Z: " + RandomTranslation.Z);
 
-            if (IsMovingEast != false)
-                RandomTranslation.X *= -1;
-
-            if (IsMovingSouth != false)
-                RandomTranslation.Z *= -1;
+            //RandomTranslation.X = (float)direction.X * randomHorizontalSpeed;
+            //RandomTranslation.Y = (float)direction.Y * newVerticalSpeed; // randomVerticalSpeed is left positive since the direction vector is already normalized and points downward
+            //RandomTranslation.Z = (float)direction.Z * (randomHorizontalSpeed - RandomTranslation.X);
         }
         /// <summary>
         /// Calculates randomized rotation periods for the meteor.
@@ -195,5 +214,31 @@ namespace TerrariaCorruption.Entities.Behaviors
 
             MeteorParticles.MinVelocity = new Vec3f(RandomTranslation.X * 0.1f, 0, RandomTranslation.Z * 0.1f);
         }
+        /// <summary>
+        /// Picks a player to spawn a meteor near, the points the meteor towards the chosen victim zone
+        /// </summary>
+        /// <returns></returns>
+        private Vec3d PointToDestination()
+        {
+            BlockPos destination = MeteorsModSystem.regionalDestination;
+            sapi.Logger.Notification("destination: " + destination);
+            BlockPos spawn = sapi.World.DefaultSpawnPosition.AsBlockPos;
+            //sapi.Logger.Notification("spawn: " + spawn);
+
+            BlockPos playerPos = sapi.World.NearestPlayer(spawn.X, spawn.Y, spawn.Z).Entity.Pos.AsBlockPos; // will be changed to pick a random player unrelated to spawn
+            playerPos = playerPos.Sub(spawn);
+            sapi.Logger.Notification("playerPos: " + playerPos);
+
+            //if (playerPos == null || destination == null) return null;
+            BlockPos destinationVector = new BlockPos(
+                destination.X - playerPos.X,
+                destination.Y - (sapi.WorldManager.MapSizeY - 10),
+                destination.Z - playerPos.Z);
+
+            //sapi.Logger.Notification("destinationVector: " + destinationVector);
+
+            return new Vec3d(destinationVector.AsVec3i.X, destinationVector.AsVec3i.Y, destinationVector.AsVec3i.Z).Normalize();
+        }
+        //
     }
 }

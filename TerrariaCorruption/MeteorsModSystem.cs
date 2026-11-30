@@ -5,6 +5,8 @@ using System.Threading;
 
 // Lets us use collections like List and HashSet.
 // These are similar to arrays, but more flexible.
+using TerrariaCorruption.Utility;
+using TerrariaCorruption.EntityRenderers;
 using TerrariaCorruption.Entities;
 using Vintagestory.API.Client;
 
@@ -29,8 +31,17 @@ namespace TerrariaCorruption
         public static Vec3i spawn;
         private static readonly Random rnd = new Random(); // "static" means all instances share one generator.
         public float timer = 0;
-        public int speed = 2; // not sure what the unit here will be. Probably blocks per second
+        public int speed = 10; // blocks per second, should take roughly 9 seconds to reach the ground. Since v = d/t, we will need to divide the distance by 9 to get the horizontal velocity
         public static BlockPos regionalDestination;
+        // meteoric expansion
+        //--------------------------------------------------------------
+        //protected override Type EntityTypeToSpawn { get; set; }
+        //protected override int MinSpawnTime { get; set; }a
+        //protected override int MaxSpawnTime { get; set; }
+        //protected override int MinSpawnDistance { get; set; }
+        //protected override int MaxSpawnDistance { get; set; }
+        //protected override double NextSpawn { get; set; }
+        //--------------------------------------------------------------
         //public override void Start(ICoreAPI api)
         //{
         //    //Mod.Logger.Notification("Hello from terrariacorruption mod: " + api.Side);
@@ -45,14 +56,16 @@ namespace TerrariaCorruption
             // Save the server API into our variable
             sapi = api;
 
-            //api.Event.RegisterGameTickListener(SpawnMeteors, 10000, 200000); // ms
+            MeteoricExpansionHelpers.InitializeHelpers(sapi.World.Seed);
             LoadFavoredShadowOrbs(); // Begin loading chunks with shadow orbs (they will register themselves when they are loaded with a limit of 3)
+
+            //api.Event.RegisterGameTickListener(SpawnMeteors, 10000, 200000); // ms
         }
         /// <summary>
         /// spawns a meteor above the player at y240 and calls <see cref="PointToDestination(Entity meteor, BlockPos pos)"/> to set the destination of the meteor
         /// </summary>
         /// <param name="api"></param>
-        private void SpawnMeteors(float dt) // idk why float dt is needed but it wont work without it
+        public void SpawnMeteors(float dt) // idk why float dt is needed but it wont work without it
         {
             //timer += dt;
 
@@ -68,60 +81,51 @@ namespace TerrariaCorruption
             EntityProperties type = sapi.World.GetEntityType(new AssetLocation("terrariacorruption", "shadowmeteor"));
             if (type == null)
             {
-                sapi.Logger.Warning("Meteor doesn't exist: " + entityCode); // inspired from MeteoricExpansion
+                sapi.Logger.Warning("Meteor doesn't exist: " + entityCode);
                 return;
             }
 
             EntityPos playerPos = sapi.World.NearestPlayer(spawn.X, spawn.Y, spawn.Z).Entity.Pos;
             if (playerPos == null) return;
             BlockPos playerBlock = playerPos.AsBlockPos;
-            FindRegionalDestination(playerBlock);
-            if (regionalDestination == null) return;
             Entity meteor = sapi.World.ClassRegistry.CreateEntity(type);
-
-            // Generate a random position around the player at y 200
-            BlockPos meteorPos = new BlockPos(playerBlock.X + rnd.Next(-1, 2), 200, playerBlock.Z + rnd.Next(-1, 2));
-            //Mod.Logger.Notification("playerPos: " + playerPos);
-            //Mod.Logger.Notification("meteorPos: " + meteorPos);
-
-            //Vec3d aheadPos = pos.AheadCopy(1, meteor.Pos.Pitch + rndpitch, meteor.Pos.Yaw + rndyaw);
-            Vec2d direction = PointToDestination(meteorPos);
-            Vec3d velocity = new Vec3d(direction.X * speed, 0, direction.Y * speed);
-
-            meteor.Pos.SetPos(meteorPos);
-            meteor.Pos.SetFrom(meteor.Pos);
-            meteor.Pos.Motion.Set(velocity); // m/s hopefully. If so, distance = speed * time. time is = sqrt(height/gravity * 2). gravity is unknown, will assume to be 10 m/s^2
+            meteor.Pos.SetFrom(new EntityPos(playerPos.X, sapi.WorldManager.MapSizeY, playerPos.Z));
             meteor.World = sapi.World;
-            //entityToSpawn.PreInitialize();
 
 
             // Spawn a meteor at the generated position
+            FindRegionalDestination(playerBlock);
             sapi.World.SpawnEntity(meteor);
         }
         /// <summary>
-        /// Two ways of handling this: hardcode the height and predict the landing position which may cause the meteor to overshoot it's destination, or calculate a landing position and then calculate a height that will best allow the meteor to land at that position. There are some other fixes but for now I want the meteor to spawn the shadow orb just to make it more of an in-world event
-        /// </summary>
-        /// <param name="meteor"></param>
-        /// <param name="pos"></param>
-        public Vec2d PointToDestination(BlockPos pos)
-        {
-            Vec2d direction = new Vec2d(regionalDestination.X - pos.X, regionalDestination.Z - pos.Z).Normalize(); // point to spawn
-            int destinationHeight = sapi.WorldManager.GetSurfacePosY(regionalDestination.X, regionalDestination.Z) ?? 100; // chunk needs to be loaded first. Also I probably need to forgo the surface pos and let entity collision logic handle this
-
-
-            return direction;
-        }
-        /// <summary>
-        /// Takes the player position and finds a blockpos that each shadow meteor will be aimed at
+        /// Takes the player position then draws a vector towards spawn plus an additional 50 blocks, then loads a few chunks around that position.
         /// </summary>
         /// <param name="playerPos"></param>
-        public void FindRegionalDestination(BlockPos playerPos)
+        private void FindRegionalDestination(BlockPos playerPos)
         {
-            float difference = (spawn - playerPos.AsVec3i).Length();
-            regionalDestination = playerPos.AddCopy((int)difference + 50, 60, (int)difference + 50);
-            Mod.Logger.Notification("Meteor destination set to: " + regionalDestination);
+            Vec3i differenceVector = spawn - playerPos.AsVec3i; // points from player to spawn
+            Vec2d newDifference = FinalDestination(differenceVector);
 
-            //sapi.WorldManager.LoadChunkColumn(regionalDestination.X, regionalDestination.Z); // Load the chunk where the meteor will land. Unloading the function needs to be handled when the shadow orb is destroyed, or if the maximum chunks allowed by this mod are exceeded! This is so the corruption spreads while you aren't near it
+            //Vec3d directionVector = new Vec3d(differenceVector.X, differenceVector.Y, differenceVector.Z).Normalize();
+
+            regionalDestination = new BlockPos((int)newDifference.X, 110, (int)newDifference.Y);
+            Mod.Logger.Notification("Meteor destination set to: " + regionalDestination); // confirmed to be correct
+
+            sapi.WorldManager.LoadChunkColumn(regionalDestination.X, regionalDestination.Z); // Load the chunk where the meteor will land. Unloading the function needs to be handled when the shadow orb is destroyed, or if the maximum chunks allowed by this mod are exceeded! This is so the corruption spreads while you aren't near it
+        }
+        /// <summary>
+        /// Points the spawn vector an additional 50 blocks away from the player
+        /// </summary>
+        /// <param name="spawnVector"></param>
+        /// <returns></returns>
+        private Vec2d FinalDestination(Vec3i differenceVector)
+        {
+            Vec2d difference2d = new Vec2d(differenceVector.X, differenceVector.Z);
+
+            double distance = difference2d.Length() + 50;
+            Vec2d newDifference = difference2d.Normalize();
+
+            return new Vec2d(newDifference.X * distance, newDifference.Y * distance);
         }
         public void LoadFavoredShadowOrbs()
         {
@@ -144,7 +148,7 @@ namespace TerrariaCorruption
         {
             if (orb == null) return;
 
-            int limit = 3; // Limit of 3 favored shadow orbs
+            int limit = 3; // Limit of 3 favored shadow orbs. if denied, force unload self chunk
             int ongoing = 0;
             if (ongoing < limit)
             {
@@ -160,10 +164,22 @@ namespace TerrariaCorruption
             }
 
         }
+        /// <summary>
+        /// some chunks will not be unloaded properly and that's fine since it will allow further spread and the chunks will be loaded properly after a rejoin
+        /// </summary>
+        /// <param name="pos"></param>
+        public void LoadCrashSite(BlockPos pos)
+        {
+            //BlockPos start = null; // not sure how to solve this yet. i think horizontal speed is going to have a small, random offset but should be based on the distance and the vertical speed should always be made constant. right now the meteors go in the right direction but where they land is too unpredictable and at least 3 need to actually strike a loaded chunk.
+            //start.X = pos.X - 4*16;
+            //start.Z = pos.Z - 4 * 16;
 
+            //sapi.WorldManager.LoadChunkColumn(pos.X, pos.Z);
+
+        }
         public void NotifyCrash(BlockPos pos)
         {
-            Mod.Logger.Notification("A meteor has landed at: " + pos);
+            Mod.Logger.Notification("A meteor has landed at: " + pos.AsVec3i.AsBlockPos);
         }
         //
     }
